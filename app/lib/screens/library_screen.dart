@@ -198,7 +198,7 @@ String _patternDetails(LibraryPattern pattern) {
       : pattern.isOnPhone
           ? 'On this device'
           : 'On Ravelry';
-  return [pattern.author, where].whereType<String>().join(' · ');
+  return [pattern.author, where].whereType<String>().where((part) => part.trim().isNotEmpty).join(' · ');
 }
 
 /// A pattern in the iPad grid: its cover, title and where it is.
