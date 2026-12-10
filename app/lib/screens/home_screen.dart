@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_session.dart';
 import '../layout.dart';
 import '../theme.dart';
+import 'cloud_section.dart';
 import 'library_screen.dart';
 import 'more_screen.dart';
 import 'notebook_screen.dart';
@@ -22,6 +23,31 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_maybeAskToCombine);
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_maybeAskToCombine);
+    super.dispose();
+  }
+
+  /// The first iCloud sync found another device's notebook: ask before
+  /// putting the two together.
+  void _maybeAskToCombine() {
+    final preview = widget.session.cloudPreview;
+    if (preview == null || _asking || !mounted) return;
+    _asking = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await askToCombine(context, widget.session, preview);
+      _asking = false;
+    });
+  }
 
   static const _sections = [
     (label: 'Notebook', icon: Icons.menu_book_outlined, selectedIcon: Icons.menu_book),

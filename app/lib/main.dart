@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -5,6 +8,8 @@ import 'app_paths.dart';
 import 'app_session.dart';
 import 'auth/auth_service.dart';
 import 'auth/tokens.dart';
+import 'cloud/cloud_store.dart';
+import 'cloud/cloud_sync.dart';
 import 'config.dart';
 import 'data/local_database.dart';
 import 'data/outbox.dart';
@@ -57,6 +62,8 @@ Future<void> main() async {
     pdfFiles: pdfFiles,
     comments: ProjectComments(ravelry: ravelry, database: database),
     backup: NotesBackup(ravelry: ravelry, database: database),
+    // iCloud sync is iOS only.
+    cloud: Platform.isIOS ? CloudSync(store: ChannelCloudStore(), database: database) : null,
     database: database,
     sync: SyncEngine(
       ravelry: ravelry,
@@ -66,6 +73,7 @@ Future<void> main() async {
   );
 
   runApp(PurlnoteApp(session: session));
+  unawaited(session.startCloudSync());
   await session.start();
 }
 

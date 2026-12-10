@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import 'app_paths.dart';
 import 'auth/auth_service.dart';
+import 'cloud/cloud_sync.dart';
 import 'data/local_database.dart';
 import 'data/local_projects.dart';
 import 'data/outbox.dart';
@@ -56,6 +58,7 @@ class AppSession extends ChangeNotifier {
     this.pdfFiles,
     this.comments,
     this.backup,
+    this.cloud,
     StepBuilder? stepBuilder,
   })  : library = LibraryStore(database),
         reader = ReaderStore(database),
@@ -87,6 +90,9 @@ class AppSession extends ChangeNotifier {
 
   /// Backs up notes to the knitter's Ravelry account. Null in some tests.
   final NotesBackup? backup;
+
+  /// Keeps the knitter's devices in step through iCloud. Null in tests.
+  final CloudSync? cloud;
 
   final AuthService auth;
   final LocalDatabase database;
@@ -606,6 +612,98 @@ class AppSession extends ChangeNotifier {
     unawaited(refresh());
   }
 
+  // iCloud sync ---------------------------------------------------------------
+
+  /// How the last iCloud sync went, for More.
+  CloudOutcome? cloudOutcome;
+  DateTime? cloudLastSynced;
+  bool cloudSyncing = false;
+  bool cloudEnabled = true;
+
+  /// Set when the first sync found another device's notebook and waits for
+  /// the knitter to agree to put the two together.
+  CloudPreview? cloudPreview;
+
+  Timer? _cloudTimer;
+  AppLifecycleListener? _lifecycle;
+  bool _cloudAgain = false;
+
+  /// Starts syncing: now, every few minutes while the app is open, when it
+  /// comes back to the front, and as it goes to the background.
+  Future<void> startCloudSync() async {
+    final sync = cloud;
+    if (sync == null) return;
+    cloudEnabled = await sync.isEnabled();
+    cloudLastSynced = await sync.lastSynced();
+    notifyListeners();
+    _cloudTimer ??= Timer.periodic(const Duration(minutes: 3), (_) => syncCloud());
+    _lifecycle ??= AppLifecycleListener(onResume: syncCloud, onHide: syncCloud);
+    unawaited(syncCloud());
+  }
+
+  /// Syncs with iCloud. [approved] answers the first-time question.
+  Future<void> syncCloud({bool approved = false}) async {
+    final sync = cloud;
+    if (sync == null || !cloudEnabled) return;
+    if (cloudSyncing) {
+      // One sync at a time; another runs straight after if something asked.
+      _cloudAgain = true;
+      return;
+    }
+    if (cloudPreview != null && !approved) return;
+    cloudSyncing = true;
+    notifyListeners();
+    try {
+      final result = await sync.sync(approved: approved);
+      cloudOutcome = result.outcome;
+      cloudPreview = result.outcome == CloudOutcome.needsApproval ? result.preview : null;
+      if (result.outcome == CloudOutcome.synced) {
+        cloudLastSynced = await sync.lastSynced();
+        if (result.received > 0) {
+          await _loadFromDatabase();
+          await _reloadLibrary();
+        }
+      }
+    } on Exception {
+      cloudOutcome = CloudOutcome.unavailable;
+    } finally {
+      cloudSyncing = false;
+      notifyListeners();
+    }
+    if (_cloudAgain) {
+      _cloudAgain = false;
+      unawaited(syncCloud());
+    }
+  }
+
+  /// Turns iCloud sync on or off from More.
+  Future<void> setCloudEnabled(bool enabled) async {
+    final sync = cloud;
+    if (sync == null) return;
+    await sync.setEnabled(enabled);
+    cloudEnabled = enabled;
+    cloudPreview = null;
+    if (!enabled) {
+      cloudOutcome = CloudOutcome.off;
+      cloudLastSynced = null;
+    }
+    notifyListeners();
+    if (enabled) unawaited(syncCloud());
+  }
+
+  /// "Not now" on the first-time question: sync stays off until turned on.
+  Future<void> declineCloudMerge() => setCloudEnabled(false);
+
+  Future<String?> _downloadFromCloud(PatternFile file, String sha, PdfFiles files) async {
+    final sync = cloud;
+    if (sync == null || !cloudEnabled) return 'Turn on iCloud sync in More to get this PDF.';
+    final path = await sync.downloadPdf(sha);
+    if (path == null) return 'iCloud can\'t be reached right now. Try again in a moment.';
+    final kept = await files.saveFromCloud(file, path);
+    await _reloadLibrary();
+    return kept ? null : 'The PDF from iCloud didn\'t match. Try again later.';
+  }
+
   // Library ---------------------------------------------------------------
 
   LibraryPattern? patternByKey(String key) => patterns.where((pattern) => pattern.key == key).firstOrNull;
@@ -666,6 +764,8 @@ class AppSession extends ChangeNotifier {
   Future<String?> downloadFile(PatternFile file) async {
     final files = pdfFiles;
     if (files == null) return 'PDF downloads aren\'t available in this build.';
+    final sha = file.sha256;
+    if (file.attachmentId == null && sha != null) return _downloadFromCloud(file, sha, files);
     try {
       await files.download(file);
     } on DownloadLimitReached {

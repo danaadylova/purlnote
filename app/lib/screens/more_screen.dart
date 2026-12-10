@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_session.dart';
 import '../layout.dart';
 import '../theme.dart';
+import 'cloud_section.dart';
 import 'tutorial_screen.dart';
 
 /// Where feedback emails go.
@@ -44,6 +45,10 @@ class MoreScreen extends StatelessWidget {
               EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.paddingOf(context).bottom),
             ),
             children: [
+              if (session.cloud != null) ...[
+                CloudSection(session: session),
+                const Divider(),
+              ],
               if (session.connected) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -136,7 +141,7 @@ class MoreScreen extends StatelessWidget {
               const SizedBox(height: 16),
               const Text(
                 'Purlnote is made by Dana Adylova. It is not made by or affiliated with Ravelry. '
-                'PDFs and your notes on them stay on this device.',
+                'PDFs and your notes on them stay on this device, and in your own iCloud when sync is on.',
                 style: TextStyle(fontSize: 13, color: PurlnoteColors.plumMuted),
               ),
             ],

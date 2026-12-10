@@ -28,7 +28,7 @@ class LocalDatabase {
   final bool createdNow;
 
   static const _fileName = 'purlnote.db';
-  static const _version = 7;
+  static const _version = 8;
 
   /// Opens (and if needed creates) the database.
   ///
@@ -50,6 +50,7 @@ class LocalDatabase {
           await _addSteps(db);
           await _addLocalProjects(db);
           await _addRulerPositions(db);
+          await _addCloudBase(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await _addPendingEdits(db);
@@ -58,6 +59,7 @@ class LocalDatabase {
           if (oldVersion < 5) await _addSteps(db);
           if (oldVersion < 6) await _addLocalProjects(db);
           if (oldVersion < 7) await _addRulerPositions(db);
+          if (oldVersion < 8) await _addCloudBase(db);
         },
       ),
     );
@@ -266,6 +268,17 @@ class LocalDatabase {
         height     REAL    NOT NULL,
         visible    INTEGER NOT NULL,
         PRIMARY KEY (file_id, project_id)
+      )
+    ''');
+  }
+
+  /// Version 8: for iCloud sync, each synced document as it was after the
+  /// last sync, so a later sync can tell which side changed it.
+  static Future<void> _addCloudBase(Database db) async {
+    await db.execute('''
+      CREATE TABLE cloud_base (
+        name    TEXT PRIMARY KEY,
+        payload TEXT NOT NULL
       )
     ''');
   }

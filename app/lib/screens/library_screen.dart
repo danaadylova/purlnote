@@ -194,7 +194,7 @@ class _PatternRow extends StatelessWidget {
 /// Ravelry", after the designer's name.
 String _patternDetails(LibraryPattern pattern) {
   final where = pattern.source == PatternSource.imported
-      ? 'Imported'
+      ? (pattern.files.isNotEmpty && !pattern.isOnPhone ? 'Imported · In iCloud' : 'Imported')
       : pattern.isOnPhone
           ? 'On this device'
           : 'On Ravelry';

@@ -111,6 +111,17 @@ class PdfFiles {
     return (await library.file(file.id))!;
   }
 
+  /// Keeps an imported PDF that came from another device through iCloud.
+  /// Returns false if the file isn't the PDF it should be.
+  Future<bool> saveFromCloud(PatternFile file, String downloadedPath) async {
+    final bytes = await File(downloadedPath).readAsBytes();
+    if (!looksLikePdf(bytes)) return false;
+    if (file.sha256 != null && sha256.convert(bytes).toString() != file.sha256) return false;
+    final saved = await _store(bytes);
+    await library.saveDownload(file.id, path: saved.path, sha256: saved.sha256, bytes: saved.bytes);
+    return true;
+  }
+
   /// Lets the knitter pick a PDF in Files and adds it to the library: as a
   /// new pattern, or as another file of [addToPattern].
   ///

@@ -324,6 +324,8 @@ class _OpenPatternButton extends StatelessWidget {
     final onPhone = session.patterns.where((pattern) => pattern.isOnPhone).toList();
     // A Ravelry purchase that isn't downloaded yet.
     final purchase = known != null && LibraryPattern.volumeIdOf(known.key) != null ? known : null;
+    // An imported pattern whose PDF came from another device through iCloud.
+    final inCloud = known != null && purchase == null && known.files.any((file) => !file.isDownloaded) ? known : null;
     final choice = await showModalBottomSheet<_PatternChoice>(
       context: context,
       isScrollControlled: true,
@@ -345,6 +347,13 @@ class _OpenPatternButton extends StatelessWidget {
                   leading: const Icon(Icons.download_outlined),
                   title: const Text('Download from Ravelry'),
                   subtitle: Text(purchase.title),
+                  onTap: () => Navigator.pop(context, const _PatternChoice.ravelry()),
+                ),
+              if (inCloud != null)
+                ListTile(
+                  leading: const Icon(Icons.cloud_download_outlined),
+                  title: const Text('Download from iCloud'),
+                  subtitle: Text(inCloud.title),
                   onTap: () => Navigator.pop(context, const _PatternChoice.ravelry()),
                 ),
               if (onPhone.isNotEmpty) ...[
@@ -374,8 +383,8 @@ class _OpenPatternButton extends StatelessWidget {
         if (context.mounted) _say(context, refused.message);
         return;
       }
-    } else if (choice.fromRavelry && purchase != null) {
-      ready = await _download(context, purchase);
+    } else if (choice.fromRavelry && (purchase ?? inCloud) != null) {
+      ready = await _download(context, (purchase ?? inCloud)!);
     } else {
       ready = choice.pattern;
     }

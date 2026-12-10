@@ -128,7 +128,8 @@ class _LibraryPatternScreenState extends State<LibraryPatternScreen> {
     final projects = widget.session.projects
         .where((project) => pattern.ravelryPatternId != null && project.patternId == pattern.ravelryPatternId)
         .toList();
-    final needsPermission = !isImport && !_canDownload && pattern.files.any((file) => !file.isDownloaded);
+    final needsPermission =
+        !isImport && !_canDownload && pattern.files.any((file) => !file.isDownloaded && file.attachmentId != null);
 
     return Scaffold(
       appBar: AppBar(
@@ -180,7 +181,13 @@ class _LibraryPatternScreenState extends State<LibraryPatternScreen> {
               contentPadding: EdgeInsets.zero,
               leading: Icon(file.isDownloaded ? Icons.picture_as_pdf : Icons.cloud_outlined, color: PurlnoteColors.moss),
               title: Text(file.label),
-              subtitle: Text(file.isDownloaded ? _size(file.bytes) : 'On Ravelry'),
+              subtitle: Text(
+                file.isDownloaded
+                    ? _size(file.bytes)
+                    : file.attachmentId == null
+                        ? 'In iCloud'
+                        : 'On Ravelry',
+              ),
               onTap: file.isDownloaded ? () => _read(pattern, file: file) : null,
               onLongPress: () => _rename(
                 title: 'File name',
@@ -191,7 +198,11 @@ class _LibraryPatternScreenState extends State<LibraryPatternScreen> {
                   ? const Icon(Icons.chevron_right)
                   : _downloading == file.id
                       ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
-                      : TextButton(onPressed: _canDownload ? () => _download(file) : null, child: const Text('Download')),
+                      : TextButton(
+                          // A PDF from another device comes from iCloud, which needs no Ravelry permission.
+                          onPressed: _canDownload || file.attachmentId == null ? () => _download(file) : null,
+                          child: const Text('Download'),
+                        ),
             ),
           if (isImport)
             TextButton.icon(onPressed: _addAnotherPdf, icon: const Icon(Icons.add), label: const Text('Add another PDF')),
