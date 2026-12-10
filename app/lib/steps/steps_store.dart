@@ -146,6 +146,7 @@ class StepsStore {
         'current_step': progress.currentStep,
         'size_index': progress.sizeIndex,
         'next_moves_counter': progress.nextMovesCounter ? 1 : 0,
+        'saved_at': DateTime.now().millisecondsSinceEpoch,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );

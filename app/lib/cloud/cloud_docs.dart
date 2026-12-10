@@ -53,17 +53,21 @@ class CloudDocs {
       (fileDoc(row['file_sha256'] as String)['marks'] as List).add(_mark(row));
     }
     for (final row in await _db.rawQuery('''
-      SELECT pattern_file.sha256 AS sha, reading_position.project_id AS project, reading_position.page AS page
+      SELECT pattern_file.sha256 AS sha, reading_position.project_id AS project, reading_position.page AS page,
+        reading_position.saved_at AS at
       FROM reading_position JOIN pattern_file ON pattern_file.id = reading_position.file_id
       WHERE pattern_file.sha256 IS NOT NULL
+      ORDER BY reading_position.saved_at
     ''')) {
       final project = keys.projectKey(row['project'] as int);
-      if (project != null) (fileDoc(row['sha'] as String)['spots'] as Map)[project] = row['page'];
+      if (project == null) continue;
+      (fileDoc(row['sha'] as String)['spots'] as Map)[project] = {'page': row['page'], 'at': row['at']};
     }
     for (final row in await _db.rawQuery('''
       SELECT pattern_file.sha256 AS sha, ruler_position.*
       FROM ruler_position JOIN pattern_file ON pattern_file.id = ruler_position.file_id
       WHERE pattern_file.sha256 IS NOT NULL
+      ORDER BY ruler_position.saved_at
     ''')) {
       final project = keys.projectKey(row['project_id'] as int);
       if (project == null) continue;
@@ -72,6 +76,7 @@ class CloudDocs {
         'top': row['top'],
         'height': row['height'],
         'visible': row['visible'] == 1,
+        'at': row['saved_at'],
       };
     }
     for (final row in await _db.query('step_progress')) {
@@ -81,6 +86,7 @@ class CloudDocs {
         'step': row['current_step'],
         'size': row['size_index'],
         'counter': row['next_moves_counter'],
+        'at': row['saved_at'],
       };
     }
     for (final doc in docs.values) {
@@ -357,11 +363,12 @@ class CloudDocs {
     ];
     for (final spot in (doc['spots'] as Map<String, dynamic>? ?? const {}).entries) {
       final project = keys.projectId(spot.key);
+      final value = spot.value as Map<String, dynamic>;
       if (project == null) continue;
       for (final file in files) {
         await _db.insert(
           'reading_position',
-          {'file_id': file, 'project_id': project, 'page': spot.value, 'saved_at': now},
+          {'file_id': file, 'project_id': project, 'page': value['page'], 'saved_at': value['at'] ?? now},
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
@@ -380,6 +387,7 @@ class CloudDocs {
             'top': value['top'],
             'height': value['height'],
             'visible': value['visible'] == true ? 1 : 0,
+            'saved_at': value['at'] ?? now,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -397,6 +405,7 @@ class CloudDocs {
           'current_step': value['step'],
           'size_index': value['size'],
           'next_moves_counter': value['counter'] ?? 1,
+          'saved_at': value['at'] ?? now,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -434,7 +443,7 @@ class CloudDocs {
       merged = {
         'marks': _mergeSet(b['marks'] as List?, l['marks'] as List? ?? const [], r['marks'] as List? ?? const []),
         for (final field in ['spots', 'rulers', 'steps'])
-          field: _mergeMap(b[field] as Map?, l[field] as Map? ?? const {}, r[field] as Map? ?? const {}),
+          field: _mergeMap(b[field] as Map?, l[field] as Map? ?? const {}, r[field] as Map? ?? const {}, latest: true),
       };
     } else if (name.startsWith('project_')) {
       merged = {
@@ -464,18 +473,29 @@ class CloudDocs {
     return mine;
   }
 
+  /// Field by field. With [latest], values carry the time they were saved
+  /// ("at") and, when both devices changed one, the more recent one wins.
   static Map<String, Object?> _mergeMap(
     Map<dynamic, dynamic>? base,
     Map<dynamic, dynamic> mine,
-    Map<dynamic, dynamic> theirs,
-  ) {
+    Map<dynamic, dynamic> theirs, {
+    bool latest = false,
+  }) {
     final b = base ?? const {};
     final result = <String, Object?>{};
     for (final key in {...mine.keys, ...theirs.keys, ...b.keys}.cast<String>()) {
-      final value = _mergeValue(b[key], mine[key], theirs[key]);
+      final value = latest ? _mergeLatest(b[key], mine[key], theirs[key]) : _mergeValue(b[key], mine[key], theirs[key]);
       if (value != null) result[key] = value;
     }
     return result;
+  }
+
+  static Object? _mergeLatest(Object? base, Object? mine, Object? theirs) {
+    if (canonical(mine) == canonical(base)) return theirs;
+    if (canonical(theirs) == canonical(base) || theirs == null) return mine;
+    if (mine == null) return theirs;
+    int at(Object? value) => value is Map && value['at'] is int ? value['at'] as int : 0;
+    return at(theirs) > at(mine) ? theirs : mine;
   }
 
   /// Items kept on both, plus new ones from either side. One removed on

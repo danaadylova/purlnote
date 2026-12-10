@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' show ConflictAlgorithm;
 import 'package:purlnote/cloud/cloud_docs.dart';
 import 'package:purlnote/cloud/cloud_store.dart';
 import 'package:purlnote/cloud/cloud_sync.dart';
@@ -217,5 +218,40 @@ void main() {
     );
     final counters = (jsonDecode(merged) as Map<String, dynamic>)['counters'] as List<dynamic>;
     expect(counters.map((counter) => '${counter['label']}=${counter['value']}'), ['Rows=9', 'Sleeve=2']);
+  });
+
+  test('when both devices move the ruler before syncing, the most recent move wins', () async {
+    Future<void> addFile(LocalDatabase db) => db.sqlite.insert('pattern_file', {
+          'pattern_key': 'volume:1',
+          'label': 'Pattern',
+          'sort_order': 0,
+          'attachment_id': 9,
+          'local_path': '/tmp/a.pdf',
+          'sha256': sha,
+          'added_at': 1,
+        });
+    Future<void> moveRuler(LocalDatabase db, int page, int at) => db.sqlite.insert(
+          'ruler_position',
+          {'file_id': 1, 'project_id': 42, 'page': page, 'top': 0.5, 'height': 0.05, 'visible': 1, 'saved_at': at},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+    Future<int> rulerPage(LocalDatabase db) async =>
+        (await db.sqlite.query('ruler_position', where: 'project_id = ?', whereArgs: [42])).single['page'] as int;
+
+    await addFile(iphone);
+    await addFile(ipad);
+    await moveRuler(iphone, 1, 100);
+    await iphoneSync.sync();
+    await ipadSync.sync();
+    expect(await rulerPage(ipad), 1);
+
+    await moveRuler(ipad, 3, 300);
+    await moveRuler(iphone, 2, 200);
+    await ipadSync.sync();
+    await iphoneSync.sync();
+    await ipadSync.sync();
+
+    expect(await rulerPage(iphone), 3, reason: 'the iPad moved it last, even though the iPhone synced later');
+    expect(await rulerPage(ipad), 3);
   });
 }

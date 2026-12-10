@@ -126,6 +126,7 @@ class ReaderStore {
         'top': ruler.top,
         'height': ruler.height,
         'visible': ruler.visible ? 1 : 0,
+        'saved_at': _now().millisecondsSinceEpoch,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );

@@ -28,7 +28,7 @@ class LocalDatabase {
   final bool createdNow;
 
   static const _fileName = 'purlnote.db';
-  static const _version = 8;
+  static const _version = 9;
 
   /// Opens (and if needed creates) the database.
   ///
@@ -51,6 +51,7 @@ class LocalDatabase {
           await _addLocalProjects(db);
           await _addRulerPositions(db);
           await _addCloudBase(db);
+          await _addMoveTimes(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await _addPendingEdits(db);
@@ -60,6 +61,7 @@ class LocalDatabase {
           if (oldVersion < 6) await _addLocalProjects(db);
           if (oldVersion < 7) await _addRulerPositions(db);
           if (oldVersion < 8) await _addCloudBase(db);
+          if (oldVersion < 9) await _addMoveTimes(db);
         },
       ),
     );
@@ -281,6 +283,13 @@ class LocalDatabase {
         payload TEXT NOT NULL
       )
     ''');
+  }
+
+  /// Version 9: when the ruler and the place in Steps last moved, so iCloud
+  /// sync keeps the most recent move when both devices moved them.
+  static Future<void> _addMoveTimes(Database db) async {
+    await db.execute('ALTER TABLE ruler_position ADD COLUMN saved_at INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE step_progress ADD COLUMN saved_at INTEGER NOT NULL DEFAULT 0');
   }
 
   /// Replaces every stored record of [type] with [records], in Ravelry's
