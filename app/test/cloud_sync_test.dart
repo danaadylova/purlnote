@@ -267,6 +267,46 @@ void main() {
 
     final link = (await ipad.sqlite.query('project_pattern')).single;
     expect(link['project_id'], 7);
-    expect(link['pattern_key'], startsWith('imported:'));
+    expect(link['pattern_key'], startsWith('import:'));
+  });
+
+  test('an imported PDF from another device shows in the library and opens with its project', () async {
+    // On the iPhone: an imported pattern, used by Ravelry project 7.
+    final imported = await iphone.sqlite.insert('imported_pattern', {'title': 'Ava Jacket', 'created_at': 1});
+    await iphone.sqlite.insert('pattern_file', {
+      'pattern_key': 'import:$imported',
+      'label': 'Pattern',
+      'sort_order': 0,
+      'local_path': null,
+      'sha256': sha,
+      'added_at': 1,
+    });
+    await iphone.sqlite.insert('project_pattern', {'project_id': 7, 'pattern_key': 'import:$imported'});
+    await iphoneSync.sync();
+    await ipadSync.sync();
+
+    final link = (await ipad.sqlite.query('project_pattern')).single;
+    final file = (await ipad.sqlite.query('pattern_file')).single;
+    expect(file['pattern_key'], link['pattern_key']);
+    expect(link['pattern_key'], matches(RegExp(r'^import:\d+$')));
+    final title = (await ipad.sqlite.query('imported_pattern')).single['title'];
+    expect(title, 'Ava Jacket');
+  });
+
+  test('patterns filed under the wrong key by an earlier build are put right', () async {
+    await ipad.sqlite.insert('imported_pattern', {'title': 'Ava Jacket', 'created_at': 1});
+    await ipad.sqlite.insert('pattern_file', {
+      'pattern_key': 'imported:1',
+      'label': 'Pattern',
+      'sort_order': 0,
+      'sha256': sha,
+      'added_at': 1,
+    });
+    await ipad.sqlite.insert('project_pattern', {'project_id': 7, 'pattern_key': 'imported:1'});
+
+    await CloudDocs(ipad).repairKeys();
+
+    expect((await ipad.sqlite.query('pattern_file')).single['pattern_key'], 'import:1');
+    expect((await ipad.sqlite.query('project_pattern')).single['pattern_key'], 'import:1');
   });
 }

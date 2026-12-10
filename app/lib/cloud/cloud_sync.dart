@@ -108,6 +108,7 @@ class CloudSync {
   }
 
   Future<CloudResult> _sync() async {
+    await docs.repairKeys();
     final base = await _base();
     var token = await database.setting(_tokenSetting);
     CloudChanges changes;

@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../app_paths.dart';
 import '../data/local_database.dart';
+import '../library/library_models.dart';
 
 /// Turns what's on this device into the documents iCloud sync keeps, puts
 /// documents from the other device back, and combines the two when both
@@ -35,6 +36,18 @@ class CloudDocs {
   static const settingsName = 'settings';
 
   // Snapshot -----------------------------------------------------------------
+
+  /// Puts right patterns that an earlier build of iCloud sync filed under
+  /// "imported:N" instead of the library's own "import:N", so the library
+  /// and projects can find them.
+  Future<void> repairKeys() async {
+    for (final table in ['pattern_file', 'pattern_setting', 'project_pattern']) {
+      await _db.rawUpdate(
+        "UPDATE OR REPLACE $table SET pattern_key = 'import:' || substr(pattern_key, 10) "
+        "WHERE pattern_key LIKE 'imported:%'",
+      );
+    }
+  }
 
   /// Every document as it is on this device now, as canonical JSON.
   Future<Map<String, String>> snapshot() async {
@@ -242,12 +255,12 @@ class CloudDocs {
     if (existing.isNotEmpty) {
       await _db.update('pattern_file', {'label': label, 'sort_order': order}, where: 'sha256 = ?', whereArgs: [sha]);
       final patternKey = existing.first['pattern_key'] as String;
-      if (title != null && patternKey.startsWith('imported:')) {
+      if (title != null && patternKey.startsWith(_importPrefix)) {
         await _db.update(
           'imported_pattern',
           {'title': title},
           where: 'id = ?',
-          whereArgs: [int.parse(patternKey.substring(9))],
+          whereArgs: [int.parse(patternKey.substring(_importPrefix.length))],
         );
       }
       return;
@@ -259,7 +272,7 @@ class CloudDocs {
         'title': title ?? label,
         'created_at': DateTime.now().millisecondsSinceEpoch,
       });
-      patternKey = 'imported:$newPattern';
+      patternKey = LibraryPattern.importKey(newPattern);
     }
     await _db.insert('pattern_file', {
       'pattern_key': patternKey,
@@ -282,10 +295,11 @@ class CloudDocs {
       }
       await _db.delete('pattern_file', where: 'id = ?', whereArgs: [row['id']]);
       final patternKey = row['pattern_key'] as String;
-      if (patternKey.startsWith('imported:')) {
+      if (patternKey.startsWith(_importPrefix)) {
         final left = await _db.query('pattern_file', where: 'pattern_key = ?', whereArgs: [patternKey], limit: 1);
         if (left.isEmpty) {
-          await _db.delete('imported_pattern', where: 'id = ?', whereArgs: [int.parse(patternKey.substring(9))]);
+          final id = int.parse(patternKey.substring(_importPrefix.length));
+          await _db.delete('imported_pattern', where: 'id = ?', whereArgs: [id]);
         }
       }
     }
@@ -580,6 +594,9 @@ class CloudDocs {
 /// JSON with keys in a fixed order, so equal documents give equal text.
 String canonical(Object? value) => jsonEncode(_sorted(value));
 
+/// The start of an imported pattern's key in the library, as in "import:12".
+const _importPrefix = 'import:';
+
 Object? _sorted(Object? value) {
   if (value is Map) {
     final keys = value.keys.map((key) => '$key').toList()..sort();
@@ -620,7 +637,8 @@ class _Keys {
       bySha.putIfAbsent(row['sha256'] as String, () => key);
     }
     final titles = {
-      for (final row in await db.query('imported_pattern')) 'imported:${row['id']}': row['title'] as String,
+      for (final row in await db.query('imported_pattern'))
+        LibraryPattern.importKey(row['id'] as int): row['title'] as String,
     };
     return _Keys._(uids, bodies, firstSha, titles, bySha);
   }
