@@ -254,4 +254,19 @@ void main() {
     expect(await rulerPage(iphone), 3, reason: 'the iPad moved it last, even though the iPhone synced later');
     expect(await rulerPage(ipad), 3);
   });
+
+  test('a project that arrived before its PDF is linked once the PDF comes', () async {
+    // The iPad has the project's link but not the PDF yet, as after a sync
+    // that was cut short.
+    final docs = CloudDocs(ipad);
+    await docs.apply({'project_r7': canonical({'counters': <Object?>[], 'pattern': 'i$sha'})});
+    expect(await ipad.sqlite.query('project_pattern'), isEmpty);
+
+    await docs.apply({'pdf_$sha': canonical({'pattern': 'i$sha', 'title': 'Ava Jacket', 'label': 'AVA', 'order': 0})});
+    expect(await docs.relink({'project_r7': canonical({'counters': <Object?>[], 'pattern': 'i$sha'})}), 1);
+
+    final link = (await ipad.sqlite.query('project_pattern')).single;
+    expect(link['project_id'], 7);
+    expect(link['pattern_key'], startsWith('imported:'));
+  });
 }

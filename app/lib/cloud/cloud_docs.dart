@@ -188,6 +188,28 @@ class CloudDocs {
     }
   }
 
+  /// Links projects to their patterns where the link couldn't be made when
+  /// the project arrived, because its PDF came in a later sync. Only fills in
+  /// missing links; one chosen on this device stays.
+  Future<int> relink(Map<String, String> documents) async {
+    final keys = await _Keys.load(_db);
+    final linked = {
+      for (final row in await _db.query('project_pattern', columns: ['project_id'])) row['project_id'] as int,
+    };
+    var added = 0;
+    for (final entry in documents.entries) {
+      if (!entry.key.startsWith('project_')) continue;
+      final pattern = (jsonDecode(entry.value) as Map<String, dynamic>)['pattern'] as String?;
+      final project = keys.projectId(entry.key.substring(8));
+      final patternKey = pattern == null ? null : keys.localPatternKey(pattern);
+      if (project == null || patternKey == null || linked.contains(project)) continue;
+      await _db.insert('project_pattern', {'project_id': project, 'pattern_key': patternKey});
+      linked.add(project);
+      added++;
+    }
+    return added;
+  }
+
   static int _order(String name) => name.startsWith('pdf_')
       ? 0
       : name.startsWith('project_')

@@ -186,6 +186,8 @@ class CloudSync {
 
     if (toApply.isNotEmpty) await docs.apply(toApply);
     if (toRemoveHere.isNotEmpty) await docs.remove(toRemoveHere);
+    // A project can arrive before the PDF it uses; link it once the PDF is here.
+    final relinked = await docs.relink(newBase);
 
     // Small documents go 50 at a time; each PDF goes on its own, so a few
     // large patterns can't push one request over iCloud's size limit. Base
@@ -216,7 +218,7 @@ class CloudSync {
     );
     return CloudResult(
       CloudOutcome.synced,
-      received: toApply.length + toRemoveHere.length,
+      received: toApply.length + toRemoveHere.length + relinked,
       sent: toPush.length + toRemoveThere.length,
     );
   }
