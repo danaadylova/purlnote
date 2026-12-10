@@ -668,6 +668,7 @@ class AppSession extends ChangeNotifier {
           await _loadFromDatabase();
           await _reloadLibrary();
         }
+        unawaited(_downloadCloudPdfs());
       }
     } on Exception {
       cloudOutcome = CloudOutcome.unavailable;
@@ -698,6 +699,29 @@ class AppSession extends ChangeNotifier {
 
   /// "Not now" on the first-time question: sync stays off until turned on.
   Future<void> declineCloudMerge() => setCloudEnabled(false);
+
+  bool _downloadingPdfs = false;
+
+  /// Brings down imported PDFs that came from another device, one at a time
+  /// in the background, so they're simply here, like on the device they came
+  /// from. Ones that fail are tried again after the next sync.
+  Future<void> _downloadCloudPdfs() async {
+    final files = pdfFiles;
+    if (files == null || _downloadingPdfs || !cloudEnabled) return;
+    _downloadingPdfs = true;
+    try {
+      final waiting = [
+        for (final pattern in patterns)
+          for (final file in pattern.files)
+            if (!file.isDownloaded && file.attachmentId == null && file.sha256 != null) file,
+      ];
+      for (final file in waiting) {
+        await _downloadFromCloud(file, file.sha256!, files);
+      }
+    } finally {
+      _downloadingPdfs = false;
+    }
+  }
 
   Future<String?> _downloadFromCloud(PatternFile file, String sha, PdfFiles files) async {
     final sync = cloud;
