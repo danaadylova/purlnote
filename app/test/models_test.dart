@@ -60,4 +60,38 @@ void main() {
     expect(RavelryUser.fromJson({'id': 1, 'username': 'unraveled-makes', 'first_name': 'Dana'}).displayName, 'Dana');
     expect(RavelryUser.fromJson({'id': 1, 'username': 'unraveled-makes'}).displayName, 'unraveled-makes');
   });
+
+  test('a project page lists its needles and yarns', () {
+    final project = Project.fromJson({
+      'id': 10,
+      'name': 'Ava Jacket',
+      'needle_sizes': [
+        {'name': 'US 6 - 4.0 mm', 'metric': 4.0, 'us': '6'},
+        {'metric': 3.5, 'us': '4'},
+      ],
+      'packs': [
+        {
+          'yarn': {'name': 'Tynn Merinoull', 'yarn_company_name': 'Sandnes Garn'},
+          'colorway': 'Grey heather',
+          'skeins': 3,
+          'total_grams': 150,
+        },
+        {'yarn_name': 'Silk Mohair', 'skeins': 1.5},
+        {'colorway': 'No yarn name'},
+      ],
+    });
+
+    expect(project.needles, ['US 6 - 4.0 mm', 'US 4 - 3.5 mm']);
+    expect(project.yarns, hasLength(2), reason: 'a pack without a yarn name is skipped');
+    expect(project.yarns.first.fullName, 'Sandnes Garn Tynn Merinoull');
+    expect(project.yarns.first.details, 'Grey heather · 3 skeins · 150 g');
+    expect(project.yarns.last.details, '1.5 skeins');
+    expect(project.yarnsText, 'Sandnes Garn Tynn Merinoull\nGrey heather · 3 skeins · 150 g\n\nSilk Mohair\n1.5 skeins');
+  });
+
+  test('a project from the project list has no needles or yarns yet', () {
+    final project = Project.fromJson({'id': 1, 'name': 'Socks'});
+    expect(project.needlesText, isNull);
+    expect(project.yarnsText, isNull);
+  });
 }

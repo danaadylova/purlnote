@@ -48,6 +48,8 @@ class Project {
     this.patternId,
     this.notesLoaded = false,
     this.pictures = const [],
+    this.needles = const [],
+    this.yarns = const [],
   });
 
   factory Project.fromJson(Map<String, dynamic> json) {
@@ -72,6 +74,14 @@ class Project {
       // projects kept on the phone have them (even when empty).
       notesLoaded: json.containsKey('notes') || (json['id'] as int) < 0,
       pictures: ProjectPicture.listFrom(json),
+      needles: [
+        for (final needle in (json['needle_sizes'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
+          if (_needleName(needle) case final name?) name,
+      ],
+      yarns: [
+        for (final pack in (json['packs'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
+          if (ProjectYarn.fromPack(pack) case final yarn?) yarn,
+      ],
     );
   }
 
@@ -111,12 +121,83 @@ class Project {
   /// the project's own page has them all.
   final List<ProjectPicture> pictures;
 
+  /// Needles and hooks used, such as "US 6 - 4.0 mm". Only on the
+  /// project's own page, not in the project list.
+  final List<String> needles;
+
+  /// Yarns used. Only on the project's own page.
+  final List<ProjectYarn> yarns;
+
+  /// Each needle on its own line, or null when none are recorded.
+  String? get needlesText => needles.isEmpty ? null : needles.join('\n');
+
+  /// Each yarn with its colour and amount underneath, or null when none.
+  String? get yarnsText {
+    if (yarns.isEmpty) return null;
+    return yarns.map((yarn) => [yarn.fullName, if (yarn.details case final details?) details].join('\n')).join('\n\n');
+  }
+
   bool get isOnTheNeedles => statusName == 'In progress';
 
   bool get isFinished => statusName == 'Finished';
 
   /// Kept on this phone only, not on Ravelry (see LocalProjects).
   bool get isOnPhoneOnly => id < 0;
+}
+
+/// A needle or hook size as Ravelry names it ("US 6 - 4.0 mm"), or built
+/// from its parts when the name is missing.
+String? _needleName(Map<String, dynamic> needle) {
+  final name = _text(needle['name']) ?? _text(needle['pretty_name']);
+  if (name != null) return name;
+  final metric = (needle['metric'] as num?)?.toString();
+  final us = _text(needle['us']);
+  if (metric == null && us == null) return null;
+  return [if (us != null) 'US $us', if (metric != null) '$metric mm'].join(' - ');
+}
+
+/// One yarn used in a project (a "pack" on Ravelry).
+class ProjectYarn {
+  const ProjectYarn({required this.name, this.company, this.colorway, this.skeins, this.grams});
+
+  /// Null when Ravelry's pack has no yarn name at all.
+  static ProjectYarn? fromPack(Map<String, dynamic> pack) {
+    final yarn = pack['yarn'] as Map<String, dynamic>?;
+    final name = _text(yarn?['name']) ?? _text(pack['yarn_name']) ?? _text(pack['personal_name']);
+    if (name == null) return null;
+    return ProjectYarn(
+      name: name,
+      company: _text(yarn?['yarn_company_name']) ?? _text(yarn?['company_name']),
+      colorway: _text(pack['colorway']),
+      skeins: (pack['skeins'] as num?)?.toDouble(),
+      grams: (pack['total_grams'] as num?)?.toDouble(),
+    );
+  }
+
+  final String name;
+  final String? company;
+  final String? colorway;
+  final double? skeins;
+  final double? grams;
+
+  /// "Drops Alpaca" or "Sandnes Garn Tynn Merinoull", without repeating the
+  /// company when the yarn's name already starts with it.
+  String get fullName {
+    final maker = company;
+    if (maker == null || name.toLowerCase().startsWith(maker.toLowerCase())) return name;
+    return '$maker $name';
+  }
+
+  /// "Grey heather · 3 skeins · 150 g", or null when nothing is known.
+  String? get details {
+    String amount(double value) => value == value.roundToDouble() ? value.toInt().toString() : value.toString();
+    final parts = [
+      if (colorway != null) colorway!,
+      if (skeins != null && skeins! > 0) '${amount(skeins!)} ${skeins == 1 ? 'skein' : 'skeins'}',
+      if (grams != null && grams! > 0) '${amount(grams!)} g',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 }
 
 /// One photo of a project: on Ravelry (with its ID and address) or, for a

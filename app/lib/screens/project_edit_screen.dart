@@ -5,6 +5,7 @@ import '../data/local_database.dart';
 import '../layout.dart';
 import '../ravelry/models.dart';
 import '../theme.dart';
+import '../widgets/celebration.dart';
 import '../widgets/edit_widgets.dart';
 
 /// Edits a project's name, status, progress, dates, size and notes.
@@ -54,8 +55,22 @@ class _ProjectEditScreenState extends State<ProjectEditScreen> {
     };
   }
 
+  /// Moving a project to Finished fills in 100% and today's date (when no
+  /// finish date is set yet), so the knitter doesn't have to.
+  void _chooseStatus(int? id) {
+    final name = widget.session.projectStatuses.where((status) => status.id == id).firstOrNull?.name;
+    setState(() {
+      _statusId = id;
+      if (name == 'Finished') {
+        _progress = 100;
+        _finished ??= DateUtils.dateOnly(DateTime.now());
+      }
+    });
+  }
+
   Future<void> _save() async {
     final changes = _changes();
+    final finishedNow = changes.containsKey('project_status_id') && !widget.project.isFinished;
     final newStatus = widget.session.projectStatuses.where((status) => status.id == _statusId).firstOrNull;
     await widget.session.saveEdit(
       RecordType.project,
@@ -66,7 +81,9 @@ class _ProjectEditScreenState extends State<ProjectEditScreen> {
         if (changes.containsKey('project_status_id') && newStatus != null) 'status_name': newStatus.name,
       },
     );
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    if (finishedNow && newStatus?.name == 'Finished') showFinishedCelebration(context, _name.text.trim());
+    Navigator.of(context).pop();
   }
 
   @override
@@ -94,7 +111,7 @@ class _ProjectEditScreenState extends State<ProjectEditScreen> {
               items: [
                 for (final status in statuses) DropdownMenuItem(value: status.id, child: Text(status.name)),
               ],
-              onChanged: (id) => setState(() => _statusId = id),
+              onChanged: _chooseStatus,
             ),
           const SizedBox(height: 20),
           _ProgressSlider(value: _progress, onChanged: (value) => setState(() => _progress = value)),
