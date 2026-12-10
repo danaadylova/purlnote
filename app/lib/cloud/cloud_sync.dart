@@ -183,13 +183,19 @@ class CloudSync {
     if (toApply.isNotEmpty) await docs.apply(toApply);
     if (toRemoveHere.isNotEmpty) await docs.remove(toRemoveHere);
 
-    final pushNames = toPush.keys.toList();
-    for (var start = 0; start < pushNames.length; start += 50) {
-      final batch = pushNames.skip(start).take(50);
+    // Small documents go 50 at a time; each PDF goes on its own, so a few
+    // large patterns can't push one request over iCloud's size limit. Base
+    // and token are only saved once everything is sent, so an interrupted
+    // sync simply carries on next time.
+    final small = [for (final name in toPush.keys) if (!name.startsWith('pdf_')) name];
+    final pdfs = [for (final name in toPush.keys) if (name.startsWith('pdf_')) name];
+    for (var start = 0; start < small.length; start += 50) {
       await store.save([
-        for (final name in batch)
-          CloudRecord(name: name, payload: toPush[name]!, filePath: await docs.filePathFor(name)),
+        for (final name in small.skip(start).take(50)) CloudRecord(name: name, payload: toPush[name]!),
       ]);
+    }
+    for (final name in pdfs) {
+      await store.save([CloudRecord(name: name, payload: toPush[name]!, filePath: await docs.filePathFor(name))]);
     }
     if (toRemoveThere.isNotEmpty) await store.delete(toRemoveThere);
 
