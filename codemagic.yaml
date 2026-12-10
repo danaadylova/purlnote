@@ -27,7 +27,7 @@ workflows:
     instance_type: mac_mini_m2
     working_directory: app
     environment:
-      flutter: stable
+      flutter: 3.47.9  # same as .github/workflows/app.yml
       xcode: latest
       groups:
         - app_store
