@@ -527,7 +527,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
           const SizedBox(height: 12),
           if (widget.patterns.isEmpty)
             const Text(
-              'To read a pattern with this project, import its PDF in Library, then open the project.',
+              'You can add the pattern PDF from Files on the project page.',
               style: TextStyle(fontSize: 13, color: PurlnoteColors.plumMuted),
             )
           else

@@ -9,6 +9,7 @@ import '../data/local_database.dart';
 import '../data/pending_edit.dart';
 import '../layout.dart';
 import '../library/library_models.dart';
+import '../library/pdf_files.dart' show ImportRefused;
 import '../notes/project_comments.dart';
 import '../projects/project_notes.dart';
 import '../ravelry/models.dart';
@@ -279,8 +280,9 @@ class _Detail extends StatelessWidget {
 }
 
 /// Opens the project's pattern in the reader, with this project's counters
-/// and saved spot. If the pattern isn't known, offers to pick one from the
-/// library (for example a PDF bought elsewhere and imported).
+/// and saved spot. When the PDF isn't on this device yet, offers the ways to
+/// get it: straight from Files, from Ravelry for a purchase, or a pattern
+/// already in the library.
 class _OpenPatternButton extends StatelessWidget {
   const _OpenPatternButton({required this.session, required this.project});
 
@@ -295,44 +297,122 @@ class _OpenPatternButton extends StatelessWidget {
         final pattern = snapshot.data;
         if (pattern != null && pattern.isOnPhone) {
           return FilledButton.icon(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => ReaderScreen(session: session, pattern: pattern, projectId: project.id),
-            )),
+            onPressed: () => _openReader(context, pattern),
             icon: const Icon(Icons.menu_book_outlined),
             label: const Text('Open pattern'),
           );
         }
         return OutlinedButton.icon(
-          onPressed: () => _choosePattern(context),
-          icon: const Icon(Icons.link),
-          label: Text(pattern == null ? 'Choose the pattern PDF' : 'Download the pattern in Library'),
+          onPressed: () => _addPattern(context, pattern),
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          label: const Text('Add the pattern PDF'),
         );
       },
     );
   }
 
-  Future<void> _choosePattern(BuildContext context) async {
+  void _openReader(BuildContext context, LibraryPattern pattern) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ReaderScreen(session: session, pattern: pattern, projectId: project.id),
+    ));
+  }
+
+  Future<void> _addPattern(BuildContext context, LibraryPattern? known) async {
     final onPhone = session.patterns.where((pattern) => pattern.isOnPhone).toList();
-    final chosen = await showModalBottomSheet<LibraryPattern>(
+    // A Ravelry purchase that isn't downloaded yet.
+    final purchase = known != null && LibraryPattern.volumeIdOf(known.key) != null ? known : null;
+    final choice = await showModalBottomSheet<_PatternChoice>(
       context: context,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: onPhone.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('No patterns on this device yet. Download or import one in Library first.'),
-              )
-            : ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(title: Text('Which pattern is this project using?')),
-                  for (final pattern in onPhone)
-                    ListTile(title: Text(pattern.title), onTap: () => Navigator.pop(context, pattern)),
-                ],
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Add the pattern PDF')),
+              ListTile(
+                leading: const Icon(Icons.upload_file),
+                title: const Text('Choose a PDF from Files'),
+                subtitle: const Text('From iCloud Drive, Downloads or any folder'),
+                onTap: () => Navigator.pop(context, const _PatternChoice.files()),
               ),
+              if (purchase != null)
+                ListTile(
+                  leading: const Icon(Icons.download_outlined),
+                  title: const Text('Download from Ravelry'),
+                  subtitle: Text(purchase.title),
+                  onTap: () => Navigator.pop(context, const _PatternChoice.ravelry()),
+                ),
+              if (onPhone.isNotEmpty) ...[
+                const Divider(),
+                const ListTile(dense: true, title: Text('Or use a pattern already on this device')),
+                for (final pattern in onPhone)
+                  ListTile(
+                    leading: const Icon(Icons.menu_book_outlined),
+                    title: Text(pattern.title),
+                    onTap: () => Navigator.pop(context, _PatternChoice.library(pattern)),
+                  ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
-    if (chosen != null) await session.linkProjectToPattern(project.id, chosen.key);
+    if (choice == null || !context.mounted) return;
+
+    LibraryPattern? ready;
+    if (choice.fromFiles) {
+      try {
+        // A PDF for a known Ravelry purchase goes in with it; otherwise it
+        // becomes a new pattern in the library.
+        ready = await session.importPdf(addToPattern: purchase?.key);
+      } on ImportRefused catch (refused) {
+        if (context.mounted) _say(context, refused.message);
+        return;
+      }
+    } else if (choice.fromRavelry && purchase != null) {
+      ready = await _download(context, purchase);
+    } else {
+      ready = choice.pattern;
+    }
+    if (ready == null || !context.mounted) return;
+    await session.linkProjectToPattern(project.id, ready.key);
+    if (context.mounted) _openReader(context, ready);
   }
+
+  /// Downloads every PDF of a Ravelry purchase. Returns the pattern once at
+  /// least one file is on this device.
+  Future<LibraryPattern?> _download(BuildContext context, LibraryPattern pattern) async {
+    _say(context, 'Downloading ${pattern.title}…');
+    await session.loadPurchaseFiles(pattern);
+    final current = session.patternByKey(pattern.key) ?? pattern;
+    String? problem;
+    for (final file in current.files.where((file) => !file.isDownloaded)) {
+      problem ??= await session.downloadFile(file);
+    }
+    final after = session.patternByKey(pattern.key);
+    if (after != null && after.isOnPhone) return after;
+    if (context.mounted) {
+      _say(context, problem ?? 'Ravelry has no PDF for this pattern. Choose one from Files instead.');
+    }
+    return null;
+  }
+
+  void _say(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+/// What the knitter picked in "Add the pattern PDF".
+class _PatternChoice {
+  const _PatternChoice.files() : fromFiles = true, fromRavelry = false, pattern = null;
+  const _PatternChoice.ravelry() : fromFiles = false, fromRavelry = true, pattern = null;
+  const _PatternChoice.library(LibraryPattern this.pattern) : fromFiles = false, fromRavelry = false;
+
+  final bool fromFiles;
+  final bool fromRavelry;
+  final LibraryPattern? pattern;
 }
 
 /// The project's comments: ones still waiting to post (with Cancel), and
