@@ -48,7 +48,7 @@ class Project {
     this.patternId,
     this.notesLoaded = false,
     this.pictures = const [],
-    this.needles = const [],
+    this.needleSizes = const [],
     this.yarns = const [],
   });
 
@@ -74,9 +74,9 @@ class Project {
       // projects kept on the phone have them (even when empty).
       notesLoaded: json.containsKey('notes') || (json['id'] as int) < 0,
       pictures: ProjectPicture.listFrom(json),
-      needles: [
+      needleSizes: [
         for (final needle in (json['needle_sizes'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
-          if (_needleName(needle) case final name?) name,
+          if (NeedleSize.fromJson(needle) case final size?) size,
       ],
       yarns: [
         for (final pack in (json['packs'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
@@ -121,9 +121,12 @@ class Project {
   /// the project's own page has them all.
   final List<ProjectPicture> pictures;
 
-  /// Needles and hooks used, such as "US 6 - 4.0 mm". Only on the
-  /// project's own page, not in the project list.
-  final List<String> needles;
+  /// Needles and hooks used. Only on the project's own page, not in the
+  /// project list.
+  final List<NeedleSize> needleSizes;
+
+  /// Their names, such as "US 6 - 4.0 mm".
+  List<String> get needles => [for (final size in needleSizes) size.name];
 
   /// Yarns used. Only on the project's own page.
   final List<ProjectYarn> yarns;
@@ -145,20 +148,102 @@ class Project {
   bool get isOnPhoneOnly => id < 0;
 }
 
-/// A needle or hook size as Ravelry names it ("US 6 - 4.0 mm"), or built
-/// from its parts when the name is missing.
-String? _needleName(Map<String, dynamic> needle) {
-  final name = _text(needle['name']) ?? _text(needle['pretty_name']);
-  if (name != null) return name;
-  final metric = (needle['metric'] as num?)?.toString();
-  final us = _text(needle['us']);
-  if (metric == null && us == null) return null;
-  return [if (us != null) 'US $us', if (metric != null) '$metric mm'].join(' - ');
+/// A needle or hook size, such as "US 6 - 4.0 mm". Ravelry's [id] is what
+/// a project edit sends; sizes typed on a phone-only project have none.
+class NeedleSize {
+  const NeedleSize({this.id, required this.name, this.metric, this.us, this.hook});
+
+  /// Null when there's nothing to name it by.
+  static NeedleSize? fromJson(Map<String, dynamic> json) {
+    final metric = (json['metric'] as num?)?.toDouble();
+    final us = _text(json['us']);
+    final hook = _text(json['hook']);
+    final name = _text(json['name']) ??
+        _text(json['pretty_name']) ??
+        (metric == null && us == null
+            ? null
+            : [if (us != null) 'US $us', if (metric != null) '${_mm(metric)} mm'].join(' - '));
+    if (name == null) return null;
+    return NeedleSize(id: (json['id'] as num?)?.toInt(), name: name, metric: metric, us: us, hook: hook);
+  }
+
+  final int? id;
+  final String name;
+  final double? metric;
+  final String? us;
+
+  /// The crochet hook letter for this size, such as "G-6", if there is one.
+  final String? hook;
+
+  /// How a project record stores it, so a phone-only project or an unsent
+  /// edit shows the same as one from Ravelry.
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'metric': metric, 'us': us, 'hook': hook};
+
+  @override
+  bool operator ==(Object other) =>
+      other is NeedleSize && (id != null && other.id != null ? id == other.id : name == other.name);
+
+  @override
+  int get hashCode => id?.hashCode ?? name.hashCode;
 }
+
+/// Common knitting needle sizes, for when Ravelry's list can't be loaded
+/// (offline before it was ever loaded, or without Ravelry).
+const commonNeedleSizes = [
+  NeedleSize(name: 'US 0 - 2.0 mm', metric: 2.0, us: '0'),
+  NeedleSize(name: 'US 1 - 2.25 mm', metric: 2.25, us: '1'),
+  NeedleSize(name: '2.5 mm', metric: 2.5),
+  NeedleSize(name: 'US 2 - 2.75 mm', metric: 2.75, us: '2'),
+  NeedleSize(name: '3.0 mm', metric: 3.0),
+  NeedleSize(name: 'US 3 - 3.25 mm', metric: 3.25, us: '3'),
+  NeedleSize(name: 'US 4 - 3.5 mm', metric: 3.5, us: '4'),
+  NeedleSize(name: 'US 5 - 3.75 mm', metric: 3.75, us: '5'),
+  NeedleSize(name: 'US 6 - 4.0 mm', metric: 4.0, us: '6'),
+  NeedleSize(name: 'US 7 - 4.5 mm', metric: 4.5, us: '7'),
+  NeedleSize(name: 'US 8 - 5.0 mm', metric: 5.0, us: '8'),
+  NeedleSize(name: 'US 9 - 5.5 mm', metric: 5.5, us: '9'),
+  NeedleSize(name: 'US 10 - 6.0 mm', metric: 6.0, us: '10'),
+  NeedleSize(name: 'US 10.5 - 6.5 mm', metric: 6.5, us: '10.5'),
+  NeedleSize(name: '7.0 mm', metric: 7.0),
+  NeedleSize(name: 'US 11 - 8.0 mm', metric: 8.0, us: '11'),
+  NeedleSize(name: 'US 13 - 9.0 mm', metric: 9.0, us: '13'),
+  NeedleSize(name: 'US 15 - 10.0 mm', metric: 10.0, us: '15'),
+  NeedleSize(name: 'US 17 - 12.0 mm', metric: 12.0, us: '17'),
+  NeedleSize(name: 'US 19 - 15.0 mm', metric: 15.0, us: '19'),
+];
+
+/// Common crochet hook sizes, used the same way.
+const commonHookSizes = [
+  NeedleSize(name: 'B-1 - 2.25 mm', metric: 2.25, hook: 'B-1'),
+  NeedleSize(name: 'C-2 - 2.75 mm', metric: 2.75, hook: 'C-2'),
+  NeedleSize(name: 'D-3 - 3.25 mm', metric: 3.25, hook: 'D-3'),
+  NeedleSize(name: 'E-4 - 3.5 mm', metric: 3.5, hook: 'E-4'),
+  NeedleSize(name: 'F-5 - 3.75 mm', metric: 3.75, hook: 'F-5'),
+  NeedleSize(name: 'G-6 - 4.0 mm', metric: 4.0, hook: 'G-6'),
+  NeedleSize(name: '7 - 4.5 mm', metric: 4.5, hook: '7'),
+  NeedleSize(name: 'H-8 - 5.0 mm', metric: 5.0, hook: 'H-8'),
+  NeedleSize(name: 'I-9 - 5.5 mm', metric: 5.5, hook: 'I-9'),
+  NeedleSize(name: 'J-10 - 6.0 mm', metric: 6.0, hook: 'J-10'),
+  NeedleSize(name: 'K-10.5 - 6.5 mm', metric: 6.5, hook: 'K-10.5'),
+  NeedleSize(name: 'L-11 - 8.0 mm', metric: 8.0, hook: 'L-11'),
+  NeedleSize(name: 'M/N-13 - 9.0 mm', metric: 9.0, hook: 'M/N-13'),
+  NeedleSize(name: 'N/P-15 - 10.0 mm', metric: 10.0, hook: 'N/P-15'),
+];
+
+String _mm(double metric) => metric == metric.roundToDouble() ? metric.toStringAsFixed(1) : metric.toString();
 
 /// One yarn used in a project (a "pack" on Ravelry).
 class ProjectYarn {
-  const ProjectYarn({required this.name, this.company, this.colorway, this.skeins, this.grams});
+  const ProjectYarn({
+    required this.name,
+    this.company,
+    this.colorway,
+    this.skeins,
+    this.grams,
+    this.packId,
+    this.stashId,
+    this.yarnId,
+  });
 
   /// Null when Ravelry's pack has no yarn name at all.
   static ProjectYarn? fromPack(Map<String, dynamic> pack) {
@@ -169,10 +254,23 @@ class ProjectYarn {
       name: name,
       company: _text(yarn?['yarn_company_name']) ?? _text(yarn?['company_name']),
       colorway: _text(pack['colorway']),
-      skeins: (pack['skeins'] as num?)?.toDouble(),
-      grams: (pack['total_grams'] as num?)?.toDouble(),
+      skeins: _number(pack['skeins']),
+      grams: _number(pack['total_grams']),
+      packId: (pack['id'] as num?)?.toInt(),
+      stashId: (pack['stash_id'] as num?)?.toInt(),
+      yarnId: (pack['yarn_id'] as num?)?.toInt() ?? (yarn?['id'] as num?)?.toInt(),
     );
   }
+
+  /// Ravelry's ID for this yarn in this project, used to change or remove it.
+  /// Negative on a phone-only project.
+  final int? packId;
+
+  /// The stash entry it was taken from, if any.
+  final int? stashId;
+
+  /// Ravelry's yarn, if it's linked to one.
+  final int? yarnId;
 
   final String name;
   final String? company;
@@ -253,6 +351,28 @@ class QueuedProject {
   final int? patternId;
 }
 
+/// A yarn from Ravelry's yarn search.
+class YarnResult {
+  const YarnResult({required this.id, required this.name, this.company, this.weightName, this.photoUrl});
+
+  factory YarnResult.fromJson(Map<String, dynamic> json) {
+    final photo = json['first_photo'] as Map<String, dynamic>?;
+    return YarnResult(
+      id: json['id'] as int,
+      name: _text(json['name']) ?? 'Unnamed yarn',
+      company: _text(json['yarn_company_name']),
+      weightName: _text((json['yarn_weight'] as Map<String, dynamic>?)?['name']),
+      photoUrl: photo == null ? null : _text(photo['square_url']) ?? _text(photo['small_url']),
+    );
+  }
+
+  final int id;
+  final String name;
+  final String? company;
+  final String? weightName;
+  final String? photoUrl;
+}
+
 /// One yarn in the knitter's stash.
 class StashYarn {
   const StashYarn({
@@ -265,6 +385,7 @@ class StashYarn {
     this.notes,
     this.dyeLot,
     this.status = StashStatus.inStash,
+    this.yarnId,
   });
 
   factory StashYarn.fromJson(Map<String, dynamic> json) {
@@ -282,6 +403,7 @@ class StashYarn {
       notes: _text(json['notes']),
       dyeLot: _text(json['dye_lot']),
       status: StashStatus.fromId(statusId),
+      yarnId: (json['yarn_id'] as num?)?.toInt() ?? (yarn?['id'] as num?)?.toInt(),
     );
   }
 
@@ -296,6 +418,9 @@ class StashYarn {
   final String? notes;
   final String? dyeLot;
   final StashStatus status;
+
+  /// Ravelry's yarn this stash entry is, if it's linked to one.
+  final int? yarnId;
 }
 
 /// A stash yarn's status. Ravelry's IDs are fixed, so they live here.
@@ -330,6 +455,13 @@ class ProjectStatus {
 }
 
 /// Ravelry sends empty strings for many unset fields; treat them as missing.
+/// A number Ravelry may send as a number or as text ("3.5").
+double? _number(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
 String? _text(Object? value) {
   if (value is! String) return null;
   final trimmed = value.trim();

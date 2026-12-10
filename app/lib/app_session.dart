@@ -398,6 +398,214 @@ class AppSession extends ChangeNotifier {
     return others;
   }
 
+  // Needles and yarn --------------------------------------------------------
+
+  final Map<String, List<NeedleSize>> _needleSizes = {};
+
+  /// Ravelry's needle sizes ("knitting") or hook sizes ("crochet"), loaded
+  /// once and kept. Offline, or without Ravelry, a built-in list of common
+  /// sizes (without Ravelry IDs) is used instead.
+  Future<List<NeedleSize>> needleSizes(String craft) async {
+    final cached = _needleSizes[craft];
+    if (cached != null) return cached;
+    final settingKey = 'needle_sizes_$craft';
+    if (connected) {
+      try {
+        final reply = await sync.ravelry.get('/needles/sizes.json', query: {'craft': craft});
+        final listed = (reply.body?['needle_sizes'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>();
+        final sizes = [
+          for (final size in listed)
+            if (NeedleSize.fromJson(size) case final found?) found,
+        ];
+        if (sizes.isNotEmpty) {
+          await database.saveSetting(settingKey, jsonEncode([for (final size in sizes) size.toJson()]));
+          return _needleSizes[craft] = sizes;
+        }
+      } on Exception {
+        // Fall back to the saved or built-in list below.
+      }
+    }
+    final saved = await database.setting(settingKey);
+    if (saved != null) {
+      return _needleSizes[craft] = [
+        for (final size in (jsonDecode(saved) as List<dynamic>).whereType<Map<String, dynamic>>())
+          if (NeedleSize.fromJson(size) case final found?) found,
+      ];
+    }
+    return craft == 'crochet' ? commonHookSizes : commonNeedleSizes;
+  }
+
+  /// Replaces a project's needles. Like other edits, it shows right away and
+  /// goes to Ravelry when there's a connection.
+  Future<String?> saveNeedles(Project project, List<NeedleSize> sizes) async {
+    if (!project.isOnPhoneOnly && sizes.any((size) => size.id == null)) {
+      return 'Connect to Ravelry once to load its needle sizes, then try again.';
+    }
+    await saveEdit(RecordType.project, project.id, {
+      'needle_sizes': [for (final size in sizes) size.toJson()],
+    });
+    return null;
+  }
+
+  /// Searches Ravelry's yarn list. Returns null when Ravelry can't be reached.
+  Future<List<YarnResult>?> searchYarns(String query) async {
+    if (!connected || query.trim().isEmpty) return null;
+    try {
+      final reply = await sync.ravelry.get('/yarns/search.json', query: {'query': query.trim(), 'page_size': '30'});
+      return [
+        for (final yarn in (reply.body?['yarns'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
+          YarnResult.fromJson(yarn),
+      ];
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Adds a yarn to a project: from the stash ([stash]), from Ravelry's yarn
+  /// list ([yarn], optionally adding it to the stash first), or by name.
+  /// On Ravelry this needs a connection. Returns a message if it failed.
+  Future<String?> addYarn(
+    Project project, {
+    StashYarn? stash,
+    YarnResult? yarn,
+    String? name,
+    String? colorway,
+    double? skeins,
+    double? grams,
+    bool addToStash = false,
+  }) async {
+    final amounts = {
+      if (skeins != null) 'skeins': skeins,
+      if (grams != null) ...{'total_weight': grams, 'weight_units': 'grams'},
+    };
+    if (project.isOnPhoneOnly) {
+      final record = await localProjects.byId(project.id);
+      final packs = [...(record?['packs'] as List<dynamic>? ?? const [])];
+      packs.add({
+        'id': -(DateTime.now().microsecondsSinceEpoch),
+        'personal_name': stash?.name ?? yarn?.name ?? name,
+        'yarn': {
+          'name': stash?.name ?? yarn?.name ?? name,
+          'yarn_company_name': stash?.companyName ?? yarn?.company,
+        },
+        'colorway': stash?.colorway ?? colorway,
+        if (skeins != null) 'skeins': skeins,
+        if (grams != null) 'total_grams': grams,
+        if (stash != null) 'stash_id': stash.id,
+      });
+      await localProjects.update(project.id, {'packs': packs});
+      await _loadFromDatabase();
+      notifyListeners();
+      return null;
+    }
+    final username = user?.username;
+    if (!connected || username == null) return 'Adding yarn needs a connection to Ravelry.';
+    try {
+      var stashId = stash?.id;
+      if (stashId == null && yarn != null && addToStash) {
+        final reply = await sync.ravelry.post('/people/${Uri.encodeComponent(username)}/stash/create.json', {
+          'yarn_id': yarn.id,
+          'stash_status_id': StashStatus.inStash.ravelryId,
+          'pack': {
+            if (colorway != null) 'colorway': colorway,
+            ...amounts,
+          },
+        });
+        stashId = (reply['stash'] as Map<String, dynamic>?)?['id'] as int?;
+      }
+      await sync.ravelry.post('/packs/create.json', {
+        'project_id': project.id,
+        if (stashId != null) 'stash_id': stashId else if (yarn != null) 'yarn_id': yarn.id else 'personal_name': name,
+        if (stashId == null && colorway != null) 'colorway': colorway,
+        ...amounts,
+      });
+    } on RavelryUnreachable {
+      return 'You\'re offline. Add the yarn when you\'re connected.';
+    } on RavelryError catch (error) {
+      return 'Ravelry couldn\'t add the yarn (error ${error.statusCode}).';
+    }
+    await _afterYarnChange(project.id);
+    return null;
+  }
+
+  /// Changes how much of a yarn a project used, or its colourway.
+  Future<String?> updateYarn(
+    Project project,
+    ProjectYarn yarn, {
+    String? colorway,
+    double? skeins,
+    double? grams,
+  }) async {
+    final packId = yarn.packId;
+    if (packId == null) return 'This yarn can\'t be changed here.';
+    if (project.isOnPhoneOnly) {
+      await _changeLocalPacks(project.id, (packs) {
+        for (final pack in packs) {
+          if (pack is Map && pack['id'] == packId) {
+            pack['colorway'] = colorway;
+            pack['skeins'] = skeins;
+            pack['total_grams'] = grams;
+          }
+        }
+      });
+      return null;
+    }
+    if (!connected) return 'Changing yarn needs a connection to Ravelry.';
+    try {
+      await sync.ravelry.put('/packs/$packId.json', {
+        if (yarn.stashId == null) 'colorway': colorway,
+        'skeins': skeins,
+        'total_weight': grams,
+        'weight_units': 'grams',
+      });
+    } on RavelryUnreachable {
+      return 'You\'re offline. Change it when you\'re connected.';
+    } on RavelryError catch (error) {
+      return 'Ravelry couldn\'t change the yarn (error ${error.statusCode}).';
+    }
+    await _afterYarnChange(project.id);
+    return null;
+  }
+
+  /// Takes a yarn off a project. Its stash entry, if any, stays in the stash.
+  Future<String?> removeYarn(Project project, ProjectYarn yarn) async {
+    final packId = yarn.packId;
+    if (packId == null) return 'This yarn can\'t be removed here.';
+    if (project.isOnPhoneOnly) {
+      await _changeLocalPacks(project.id, (packs) => packs.removeWhere((pack) => pack is Map && pack['id'] == packId));
+      return null;
+    }
+    if (!connected) return 'Removing yarn needs a connection to Ravelry.';
+    try {
+      await sync.ravelry.delete('/packs/$packId.json');
+    } on RavelryUnreachable {
+      return 'You\'re offline. Remove it when you\'re connected.';
+    } on RavelryError catch (error) {
+      return 'Ravelry couldn\'t remove the yarn (error ${error.statusCode}).';
+    }
+    await _afterYarnChange(project.id);
+    return null;
+  }
+
+  Future<void> _changeLocalPacks(int projectId, void Function(List<dynamic> packs) change) async {
+    final record = await localProjects.byId(projectId);
+    final packs = [
+      for (final pack in (record?['packs'] as List<dynamic>? ?? const []))
+        if (pack is Map) Map<String, dynamic>.from(pack),
+    ];
+    change(packs);
+    await localProjects.update(projectId, {'packs': packs});
+    await _loadFromDatabase();
+    notifyListeners();
+  }
+
+  /// Reloads the project from Ravelry so its yarn list is current, and syncs
+  /// the stash in the background in case a yarn was added to it.
+  Future<void> _afterYarnChange(int projectId) async {
+    await loadFullRecord(RecordType.project, projectId);
+    unawaited(refresh());
+  }
+
   // Library ---------------------------------------------------------------
 
   LibraryPattern? patternByKey(String key) => patterns.where((pattern) => pattern.key == key).firstOrNull;

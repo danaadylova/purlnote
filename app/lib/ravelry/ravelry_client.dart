@@ -132,6 +132,12 @@ class RavelryClient {
     throw const RavelryError(500, '/upload/image.json');
   }
 
+  /// PUTs [body] as JSON to [path], which some updates (such as a yarn in a
+  /// project) take instead of POST.
+  Future<Map<String, dynamic>> put(String path, Map<String, Object?> body) {
+    return _write('PUT', path, body: jsonEncode(body), contentType: 'application/json');
+  }
+
   /// DELETEs [path], such as one of the knitter's comments.
   Future<Map<String, dynamic>> delete(String path) => _write('DELETE', path);
 

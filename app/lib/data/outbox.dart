@@ -126,8 +126,8 @@ class Outbox {
     for (final field in edit.changes.keys) {
       if (!edit.baseline.containsKey(field)) continue;
       final current = fieldValue(theirs, field);
-      final changedOnRavelry = !sameValue(current, edit.baseline[field]);
-      final differsFromMine = !sameValue(current, edit.changes[field]);
+      final changedOnRavelry = !sameValue(comparable(field, current), comparable(field, edit.baseline[field]));
+      final differsFromMine = !sameValue(comparable(field, current), comparable(field, edit.changes[field]));
       if (changedOnRavelry && differsFromMine) conflicting[field] = current;
     }
 
@@ -136,7 +136,7 @@ class Outbox {
       return _Outcome.conflict;
     }
 
-    final reply = await ravelry.post(path, edit.changes);
+    final reply = await ravelry.post(path, toRavelry(edit.changes));
     final saved = reply[_replyKey(edit.recordType)] as Map<String, dynamic>?;
     if (saved != null) await database.updateRecord(edit.recordType, edit.ravelryId, saved, _now());
     await database.deletePendingEdit(edit.id);
@@ -244,6 +244,23 @@ Object? fieldValue(Map<String, dynamic> record, String field) {
   return record[field];
 }
 
+/// Needle sizes are kept on the phone as whole sizes (so they can be shown
+/// while waiting to send) but Ravelry takes and compares them as IDs.
+Object? comparable(String field, Object? value) {
+  if (field != 'needle_sizes' || value is! List) return value;
+  final ids = [
+    for (final size in value)
+      if (size is Map) size['id'] else size,
+  ].whereType<int>().toList()
+    ..sort();
+  return ids;
+}
+
+/// The edit as Ravelry expects it: needle sizes as a list of IDs.
+Map<String, Object?> toRavelry(Map<String, Object?> changes) {
+  return {for (final entry in changes.entries) entry.key: comparable(entry.key, entry.value)};
+}
+
 bool _hasField(Map<String, dynamic> record, String field) {
   return record.containsKey(field) || (field == 'stash_status_id' && record.containsKey('stash_status'));
 }
@@ -260,7 +277,16 @@ bool sameValue(Object? a, Object? b) {
     return value;
   }
 
-  return normal(a) == normal(b);
+  final first = normal(a);
+  final second = normal(b);
+  if (first is List && second is List) {
+    if (first.length != second.length) return false;
+    for (var i = 0; i < first.length; i++) {
+      if (!sameValue(first[i], second[i])) return false;
+    }
+    return true;
+  }
+  return first == second;
 }
 
 /// "Keep both" for notes: Ravelry's text, a blank line, then the phone's.

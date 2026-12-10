@@ -20,6 +20,7 @@ import '../widgets/project_cover.dart';
 import '../widgets/project_widgets.dart';
 import 'edit_conflict_screen.dart';
 import 'project_edit_screen.dart';
+import 'project_gear.dart';
 
 /// One project: its details, and an Edit button.
 ///
@@ -155,10 +156,10 @@ class _ProjectDetails extends StatelessWidget {
       _Detail(label: 'Pattern', value: project.patternName),
       _Detail(label: 'Craft', value: project.craftName),
       _Detail(label: 'Size', value: project.size),
-      _Detail(label: 'Needles', value: project.needlesText),
-      _Detail(label: project.yarns.length > 1 ? 'Yarns' : 'Yarn', value: project.yarnsText),
       _Detail(label: 'Started', value: _formatDate(context, project.started)),
       _Detail(label: 'Finished', value: _formatDate(context, project.completed)),
+      const SizedBox(height: 8),
+      ProjectGear(session: session, project: project),
       const SizedBox(height: 16),
       _NotesSection(session: session, project: project),
       const SizedBox(height: 24),
