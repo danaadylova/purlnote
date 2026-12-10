@@ -617,6 +617,9 @@ class AppSession extends ChangeNotifier {
   /// How the last iCloud sync went, for More.
   CloudOutcome? cloudOutcome;
   DateTime? cloudLastSynced;
+
+  /// What the last sync sent and received, for More.
+  String? cloudReport;
   bool cloudSyncing = false;
   bool cloudEnabled = true;
 
@@ -635,6 +638,7 @@ class AppSession extends ChangeNotifier {
     if (sync == null) return;
     cloudEnabled = await sync.isEnabled();
     cloudLastSynced = await sync.lastSynced();
+    cloudReport = await sync.lastReport();
     notifyListeners();
     _cloudTimer ??= Timer.periodic(const Duration(minutes: 3), (_) => syncCloud());
     _lifecycle ??= AppLifecycleListener(onResume: syncCloud, onHide: syncCloud);
@@ -659,6 +663,7 @@ class AppSession extends ChangeNotifier {
       cloudPreview = result.outcome == CloudOutcome.needsApproval ? result.preview : null;
       if (result.outcome == CloudOutcome.synced) {
         cloudLastSynced = await sync.lastSynced();
+        cloudReport = await sync.lastReport();
         if (result.received > 0) {
           await _loadFromDatabase();
           await _reloadLibrary();

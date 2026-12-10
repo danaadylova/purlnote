@@ -66,6 +66,10 @@ class CloudSync {
   static const _tokenSetting = 'icloud_change_token';
   static const _lastSyncedSetting = 'icloud_last_synced';
   static const _approvedSetting = 'icloud_merge_approved';
+  static const _reportSetting = 'icloud_last_report';
+
+  /// What the last sync did, for More: "Sent 3 · Received 1 · 12 in iCloud".
+  Future<String?> lastReport() => database.setting(_reportSetting);
 
   /// On unless the knitter turned it off.
   Future<bool> isEnabled() async => await database.setting(_enabledSetting) != 'false';
@@ -204,6 +208,12 @@ class CloudSync {
     if (newToken != null) await database.saveSetting(_tokenSetting, newToken);
     await database.saveSetting(_lastSyncedSetting, '${DateTime.now().millisecondsSinceEpoch}');
     await database.saveSetting(_approvedSetting, 'true');
+    final pdfsHere = newBase.keys.where((name) => name.startsWith('pdf_')).length;
+    await database.saveSetting(
+      _reportSetting,
+      'Sent ${toPush.length + toRemoveThere.length} · Received ${toApply.length + toRemoveHere.length} · '
+      '${newBase.length} documents, $pdfsHere PDFs in iCloud',
+    );
     return CloudResult(
       CloudOutcome.synced,
       received: toApply.length + toRemoveHere.length,

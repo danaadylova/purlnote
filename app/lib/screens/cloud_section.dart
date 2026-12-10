@@ -52,7 +52,9 @@ class CloudSection extends StatelessWidget {
             title: const Text('Last synced'),
             subtitle: outcome == CloudOutcome.unavailable && !session.cloudSyncing
                 ? const Text('iCloud can\'t be reached right now. It tries again by itself.')
-                : null,
+                : session.cloudReport == null
+                    ? null
+                    : Text(session.cloudReport!, style: const TextStyle(fontSize: 12)),
             trailing: Text(
               session.cloudSyncing ? 'Syncing…' : _when(context, last),
               style: const TextStyle(color: PurlnoteColors.plumMuted),
