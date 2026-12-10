@@ -25,6 +25,9 @@ Purlnote is in beta on TestFlight, with the App Store release coming next.
 - Notes, photos and counters for each project.
 - With Ravelry connected: your Ravelry projects, stash, queue and purchased patterns, edited offline and sent when you're back online. A note can also be posted as a comment on the project.
 
+**Across your devices**
+- iCloud sync keeps your iPhone, iPad and Mac in step: projects, imported PDFs, notes, highlights and pen marks, counters, the row ruler and Steps progress. When two devices both counted rows, the higher count wins.
+
 **Getting started**
 - A short tour on first launch, with a Skip button.
 - Use it straight away on your phone, or sign in with Ravelry. You can connect Ravelry later, or never.
@@ -33,7 +36,7 @@ Purlnote is in beta on TestFlight, with the App Store release coming next.
 
 The full policy is at [danaadylova.github.io/purlnote/privacy.html](https://danaadylova.github.io/purlnote/privacy.html). In short:
 
-- Your PDFs, notes, highlights and counters stay on your phone.
+- Your PDFs, notes, highlights and counters stay on your device, and in your own iCloud when iCloud sync is on (only you can see it).
 - There are no ads, no analytics and no Purlnote account.
 - With Ravelry connected, the app talks directly to Ravelry. The only exception is sign-in itself, which goes through a small sign-in function that keeps Ravelry's client secret out of the app. That function stores and logs nothing.
 - Ravelry sign-in happens in Apple's secure sign-in sheet, so Purlnote never sees your password. Sign-in tokens are kept in the iPhone Keychain.
