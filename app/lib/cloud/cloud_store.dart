@@ -18,7 +18,7 @@ enum CloudStatus {
 class CloudRecord {
   const CloudRecord({required this.name, required this.payload, this.filePath});
 
-  /// Such as "project_r123" or "file_<sha256>".
+  /// Such as `project_r123` or `file_<sha256>`.
   final String name;
   final String payload;
 
